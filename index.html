@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Toe II Toe – Blue HD</title>
+<style>
+  body {
+    margin: 0;
+    background: #0b1018;
+    color: #f0f0f0;
+    font-family: sans-serif;
+    text-align: center;
+  }
+  #gameCanvas {
+    display: block;
+    margin: 0 auto;
+    background: #141c28;
+    border: 4px solid #f0f0f0;
+    image-rendering: pixelated;
+  }
+</style>
+</head>
+<body>
+
+<h1>Toe II Toe – Blue HD</h1>
+<canvas id="gameCanvas" width="480" height="270"></canvas>
+<p>Controls: A = Block · S = Jab · D = Duck · F = Hook · G = Uppercut · R = Restart</p>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const keys = {};
+window.addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
+window.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+const ROUND_TIME = 20;
+
+const game = {
+  state: "fight",
+  timer: ROUND_TIME,
+  message: ""
+};
+
+function createFighter(x, facing) {
+  return {
+    x,
+    y: 200,
+    facing, // 1 = facing right, -1 = facing left
+    hp: 100,
+    maxHp: 100,
+    action: "idle", // idle, jab, hook, uppercut, block, duck, hit
+    actionTimer: 0,
+    cooldown: 0
+  };
+}
+
+const player = createFighter(140, 1);
+const cpu = createFighter(340, -1);
+
+let cpuAI = {
+  timer: 0.6,
+  reactTimer: 0
+};
+
+function update(dt) {
+  if (game.state !== "fight") {
+    if (keys["r"]) resetGame();
+    return;
+  }
+
+  // Round timer
+  game.timer -= dt;
+  if (game.timer <= 0) {
+    game.timer = 0;
+    endByTime();
+  }
+
+  // PLAYER
+  if (player.cooldown > 0) player.cooldown -= dt;
+  if (player.actionTimer > 0) player.actionTimer -= dt;
+  else if (player.action !== "hit") player.action = "idle";
+
+  if (player.cooldown <= 0) {
+    if (keys["a"]) {
+      player.action = "block";
+      player.actionTimer = 0.4;
+      player.cooldown = 0.2;
+    } else if (keys["s"]) {
+      player.action = "jab";
+      player.actionTimer = 0.25;
+      player.cooldown = 0.35;
+      tryHit(player, cpu, "jab");
+    } else if (keys["d"]) {
+      player.action = "duck";
+      player.actionTimer = 0.4;
+      player.cooldown = 0.3;
+    } else if (keys["f"]) {
+      player.action = "hook";
+      player.actionTimer = 0.3;
+      player.cooldown = 0.45;
+      tryHit(player, cpu, "hook");
+    } else if (keys["g"]) {
+      player.action = "uppercut";
+      player.actionTimer = 0.35;
+      player.cooldown = 0.6;
+      tryHit(player, cpu, "uppercut");
+    }
+  }
+
+  // CPU AI (easy)
+  cpuAI.timer -= dt;
+  cpuAI.reactTimer -= dt;
+
+  // CPU reacts to strong attacks
+  if ((player.action === "hook" || player.action === "uppercut") &&
+      cpu.cooldown <= 0 && cpuAI.reactTimer <= 0) {
+    cpu.action = "block";
+    cpu.actionTimer = 0.4;
+    cpu.cooldown = 0.25;
+    cpuAI.reactTimer = 0.6;
+  }
+
+  if (cpu.cooldown > 0) cpu.cooldown -= dt;
+  if (cpu.actionTimer > 0) cpu.actionTimer -= dt;
+  else if (cpu.action !== "hit") cpu.action = "idle";
+
+  if (cpuAI.timer <= 0 && cpu.cooldown <= 0) {
+    cpuAI.timer = 0.6 + Math.random() * 0.9;
+    const r = Math.random();
+    if (r < 0.4) {
+      cpu.action = "jab";
+      cpu.actionTimer = 0.25;
+      cpu.cooldown = 0.35;
+      tryHit(cpu, player, "jab");
+    } else if (r < 0.6) {
+      cpu.action = "block";
+      cpu.actionTimer = 0.4;
+      cpu.cooldown = 0.25;
+    } else if (r < 0.8) {
+      cpu.action = "duck";
+      cpu.actionTimer = 0.4;
+      cpu.cooldown = 0.3;
+    } else if (r < 0.9) {
+      cpu.action = "hook";
+      cpu.actionTimer = 0.3;
+      cpu.cooldown = 0.45;
+      tryHit(cpu, player, "hook");
+    } else {
+      cpu.action = "uppercut";
+      cpu.actionTimer = 0.35;
+      cpu.cooldown = 0.6;
+      tryHit(cpu, player, "uppercut");
+    }
+  }
+
+  // KO check
+  if (player.hp <= 0 || cpu.hp <= 0) {
+    game.state = "ko";
+    if (player.hp <= 0 && cpu.hp <= 0) game.message = "Double KO!";
+    else if (player.hp <= 0) game.message = "You Lose!";
+    else game.message = "You Win!";
+  }
+}
+
+function endByTime() {
+  game.state = "ko";
+  if (player.hp === cpu.hp) game.message = "Draw!";
+  else if (player.hp > cpu.hp) game.message = "You Win!";
+  else game.message = "You Lose!";
+}
+
+function tryHit(attacker, defender, type) {
+  // Block reduces damage
+  if (defender.action === "block") {
+    defender.hp -= 3;
+    return;
+  }
+  // Duck avoids some highs
+  if (defender.action === "duck" && (type === "jab" || type === "hook")) {
+    return;
+  }
+
+  let dmg = 10;
+  if (type === "hook") dmg = 14;
+  if (type === "uppercut") dmg = 18;
+
+  defender.hp -= dmg;
+  defender.action = "hit";
+  defender.actionTimer = 0.25;
+}
+
+function drawRing() {
+  // Background
+  ctx.fillStyle = "#141c28";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Floor
+  ctx.fillStyle = "#1b2636";
+  ctx.fillRect(40, 180, 400, 60);
+
+  // Ring mat
+  ctx.fillStyle = "#202c3c";
+  ctx.fillRect(60, 150, 360, 70);
+
+  // Ropes
+  ctx.strokeStyle = "#6f8fb0";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++) {
+    const y = 155 + i * 18;
+    ctx.beginPath();
+    ctx.moveTo(65, y);
+    ctx.lineTo(415, y);
+    ctx.stroke();
+  }
+
+  // Ring border
+  ctx.strokeStyle = "#f0f0f0";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(60, 150, 360, 70);
+}
+
+function drawFighter(f) {
+  const x = f.x;
+  const y = f.y;
+
+  ctx.save();
+  if (f.facing === -1) {
+    ctx.translate(x, 0);
+    ctx.scale(-1, 1);
+  }
+
+  const drawX = f.facing === -1 ? 0 : x;
+
+  // Colors
+  const skin = "#ffe0d0";
+  const hairDark = "#1f4f8f";
+  const hairLight = "#5fa8ff"; // light blue highlights
+  const outfitDark = "#1b3b6b";
+  const outfitLight = "#2f5fa0";
+  const glove = "#f0f0f0";
+  const outline = "#0b1018";
+
+  // Outline body
+  ctx.fillStyle = outline;
+  ctx.fillRect(drawX - 20, y - 80, 40, 64);
+
+  // Torso
+  ctx.fillStyle = outfitDark;
+  ctx.fillRect(drawX - 18, y - 76, 36, 44);
+  ctx.fillStyle = outfitLight;
+  ctx.fillRect(drawX - 18, y - 76, 36, 22);
+
+  // Head
+  ctx.fillStyle = skin;
+  ctx.fillRect(drawX - 16, y - 96, 32, 22);
+
+  // Hair (cute arcade)
+  ctx.fillStyle = hairDark;
+  ctx.fillRect(drawX - 18, y - 100, 36, 10);
+  ctx.fillStyle = hairLight;
+  ctx.fillRect(drawX - 18, y - 100, 36, 5);
+  ctx.fillRect(drawX - 20, y - 94, 10, 18); // side hair
+
+  // Simple face (cute)
+  ctx.fillStyle = outline;
+  ctx.fillRect(drawX - 8, y - 90, 4, 4);  // left eye
+  ctx.fillRect(drawX + 4, y - 90, 4, 4);  // right eye
+
+  // Legs
+  ctx.fillStyle = outfitDark;
+  ctx.fillRect(drawX - 18, y - 32, 14, 20);
+  ctx.fillRect(drawX + 4, y - 32, 14, 20);
+
+  // Boots
+  ctx.fillStyle = outline;
+  ctx.fillRect(drawX - 18, y - 12, 14, 8);
+  ctx.fillRect(drawX + 4, y - 12, 14, 8);
+
+  // Arms & gloves
+  ctx.fillStyle = outfitLight;
+  if (f.action === "jab") {
+    ctx.fillRect(drawX + 18, y - 72, 22, 12);
+    ctx.fillStyle = glove;
+    ctx.fillRect(drawX + 40, y - 72, 10, 10);
+  } else if (f.action === "hook") {
+    ctx.fillRect(drawX + 12, y - 74, 18, 16);
+    ctx.fillStyle = glove;
+    ctx.fillRect(drawX + 28, y - 70, 10, 10);
+  } else if (f.action === "uppercut") {
+    ctx.fillRect(drawX + 10, y - 80, 16, 28);
+    ctx.fillStyle = glove;
+    ctx.fillRect(drawX + 12, y - 92, 10, 10);
+  } else if (f.action === "block") {
+    ctx.fillRect(drawX - 28, y - 76, 56, 18);
+  } else if (f.action === "duck") {
+    ctx.fillRect(drawX - 18, y - 68, 36, 36);
+  } else if (f.action === "hit") {
+    ctx.fillRect(drawX - 22, y - 76, 44, 44);
+  } else {
+    // idle arms (original stance)
+    ctx.fillRect(drawX - 26, y - 76, 12, 32);
+    ctx.fillRect(drawX + 14, y - 76, 12, 32);
+    ctx.fillStyle = glove;
+    ctx.fillRect(drawX - 26, y - 44, 12, 10);
+    ctx.fillRect(drawX + 14, y - 44, 12, 10);
+  }
+
+  ctx.restore();
+}
+
+function drawHP(x, y, fighter, label) {
+  ctx.fillStyle = "#202c3c";
+  ctx.fillRect(x, y, 140, 12);
+  ctx.fillStyle = "#5fffa5";
+  ctx.fillRect(x, y, 140 * (fighter.hp / fighter.maxHp), 12);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "12px sans-serif";
+  ctx.fillText(label, x, y - 4);
+}
+
+function drawKO() {
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "18px sans-serif";
+  ctx.fillText("KO", canvas.width / 2 - 14, 28);
+  ctx.font = "16px sans-serif";
+  ctx.fillText(Math.ceil(game.timer), canvas.width / 2 - 6, 48);
+}
+
+function drawIcons() {
+  const labels = ["BLOCK", "JAB", "DUCK", "HOOK", "UPPERCUT"];
+  const xStart = 40;
+  const w = 70;
+  const h = 22;
+  for (let i = 0; i < labels.length; i++) {
+    const x = xStart + i * (w + 5);
+    const y = 230;
+    ctx.fillStyle = "#202c3c";
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#f0f0f0";
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "10px sans-serif";
+    ctx.fillText(labels[i], x + 6, y + 14);
+  }
+}
+
+function drawUI() {
+  drawHP(20, 60, player, "P1");
+  drawHP(canvas.width - 160, 60, cpu, "P2");
+  drawKO();
+  drawIcons();
+
+  if (game.state === "ko") {
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "24px sans-serif";
+    ctx.fillText(game.message, canvas.width / 2 - 70, canvas.height / 2);
+    ctx.font = "14px sans-serif";
+    ctx.fillText("Press R to Restart", canvas.width / 2 - 70, canvas.height / 2 + 30);
+  }
+}
+
+function resetGame() {
+  player.hp = 100;
+  cpu.hp = 100;
+  player.action = "idle";
+  cpu.action = "idle";
+  player.cooldown = 0;
+  cpu.cooldown = 0;
+  game.state = "fight";
+  game.timer = ROUND_TIME;
+  game.message = "";
+  cpuAI.timer = 0.6;
+  cpuAI.reactTimer = 0;
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = (now - last) / 1000;
+  last = now;
+
+  update(dt);
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawRing();
+  drawFighter(player);
+  drawFighter(cpu);
+  drawUI();
+
+  requestAnimationFrame(loop);
+}
+
+loop(performance.now());
+</script>
+
+</body>
+</html>
+
